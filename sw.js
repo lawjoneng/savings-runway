@@ -1,5 +1,5 @@
 /* Savings Runway: offline support. Bump VERSION whenever a cached file other than index.html changes. */
-const VERSION = 'runway-v1';
+const VERSION = 'runway-v2';
 const ASSETS = ['./', 'index.html', 'manifest.webmanifest', 'xlsx.full.min.js',
   'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-512-maskable.png', 'favicon.png'];
 const PAGE = new URL('index.html', self.location).href;
@@ -55,6 +55,8 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  /* The app's update check asks the server directly for the newest page. */
+  if (url.searchParams.has('fresh')) return;
   if (req.mode === 'navigate') { e.respondWith(page(req)); return; }
   e.respondWith(caches.match(req, { ignoreSearch: true }).then(hit => hit || fetch(req).then(res => {
     if (res.ok && url.pathname.startsWith(new URL('./', self.location).pathname)) {
