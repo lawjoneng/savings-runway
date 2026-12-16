@@ -219,9 +219,10 @@ input[type=date]::-webkit-date-and-time-value{text-align:left}
     <h2>Loans and credit cards</h2>
     <p class="mute small">For hire purchase, enter the outstanding amount from your statement and the fixed instalment. If that outstanding amount already includes future interest, set the rate to 0.</p>
     <p class="mute small">Take the next due date from your statement. Once it passes, the app moves it to the same day next month, and the Overview reminds you when a repayment is close (change how early in Settings).</p>
-    <p class="mute small">For a credit card, the outstanding balance is what you owe today, including spending after the statement. The statement balance is what your latest statement asks you to pay by the due date; the amount due is worked out from it (in full, or the minimum). When a due date passes, enter the new statement's balance.</p>
+    <p class="mute small">The outstanding balance is what you owe today. The statement balance is what your latest statement asks you to pay by the due date. For a card, the amount due is worked out from it (in full, or the minimum). For a loan, it is the amount due itself, for example the instalment plus any arrears or charges; leave it blank to use the monthly payment. Record the statement date with it, and enter the new statement once a due date passes.</p>
     <div id="debts"><p class="mute">Loading your figures…</p></div>
     <div class="actions"><button type="button" data-add="loan">Add loan</button><button type="button" data-add="card">Add credit card</button></div>
+    <div class="total"><span>Total debt</span><span id="debtSum"></span></div>
     <div class="total"><span>Debt payments this month</span><span id="debtTotal"></span></div>
   </div>
 </section>
@@ -334,10 +335,12 @@ function debtPay(d,bal,interest){
 /* Credit cards: the statement balance is what the latest statement asks to be paid by the due date. It counts only for
    the due date it was entered against; once that date passes, the next statement is awaited and amounts are estimates. */
 const cardFull=d=>d.type==='card'&&d.mode==='full';
-const stmtSet=d=>d.type==='card'&&d.stmt!==''&&d.stmt!=null;
+const stmtSet=d=>d.stmt!==''&&d.stmt!=null;
+const stmtOf=d=>d.stmtDate&&/^\d{4}-\d{2}-\d{2}$/.test(d.stmtDate)?parseLocal(d.stmtDate):null;
+const nextStmt=d=>stmtOf(d)?nextDue({due:d.stmtDate}):null;
 const hasStmt=d=>{if(!stmtSet(d))return false;const c=nextDue(d);return !c||!d.stmtFor||d.stmtFor===ymd(c)};
 const stmtStale=d=>stmtSet(d)&&!hasStmt(d);
-function stmtDue(d){const B=num(d.stmt),O=num(d.bal),cap=Math.min(B,O);if(cap<=0)return 0;
+function stmtDue(d){const B=num(d.stmt),O=num(d.bal);if(d.type!=='card')return Math.max(0,B);const cap=Math.min(B,O);if(cap<=0)return 0;
   if(d.mode==='full')return cap;
   if(d.mode==='min')return Math.min(cap,Math.max(B*num(S.settings.cardMinPct)/100,num(S.settings.cardMinFloor)));
   return Math.min(O,num(d.pmt))}
@@ -369,7 +372,19 @@ function simulate(kind,N=120){
 const payNow=d=>{const b=num(d.bal);if(b<=0)return 0;const i=cardFull(d)?0:b*num(d.rate)/1200;return hasStmt(d)?Math.min(b+i,stmtDue(d)):debtPay(d,b,i)};
 const isEst=d=>d.type==='card'&&d.mode!=='fixed'&&!hasStmt(d);
 const dueAmt=d=>(isEst(d)?'≈ ':'')+RM(payNow(d));
-const dueBasis=d=>d.type!=='card'||d.mode==='fixed'?'':hasStmt(d)?(d.mode==='full'?' (statement balance in full)':' (minimum on the '+RM(num(d.stmt))+' statement)'):stmtStale(d)?' (estimate: enter the new statement balance)':' (estimate: enter the statement balance for the exact amount)';
+function dueBasis(d){
+  const sd=stmtOf(d),of=sd?' of '+fmtDM(sd):'';
+  if(hasStmt(d)){
+    if(d.type!=='card')return ' (statement'+of+')';
+    if(d.mode==='full')return sd?' (statement'+of+', in full)':' (statement balance in full)';
+    if(d.mode==='min')return ' (minimum on the '+RM(num(d.stmt))+' statement'+of+')';
+    return '';
+  }
+  if(d.type==='card'&&d.mode==='fixed')return '';
+  const ns=nextStmt(d),wait=ns?'next statement expected around '+fmtDM(ns):'enter the new statement balance';
+  if(stmtStale(d))return d.type==='card'?' (estimate: '+wait+')':' (instalment: '+wait+')';
+  return d.type==='card'?' (estimate: enter the statement balance for the exact amount)':'';
+}
 const dueVal=d=>{const c=nextDue(d);return c?ymd(c):''};
 /* A repayment is "paid" when its current due date is the one ticked; once that date passes, the next month's starts unticked. */
 const isPaid=d=>{const c=nextDue(d);return !!(c&&d.paid&&d.paid===ymd(c))};
@@ -386,7 +401,7 @@ const paidTickHtml=d=>{const c=nextDue(d);return c&&num(d.bal)>0?`<label class="
 function dueRows(){const rank=x=>!x.c?1:isPaid(x.d)?2:0;return S.debts.filter(d=>num(d.bal)>0).map(d=>({d,c:nextDue(d)})).sort((a,b)=>rank(a)-rank(b)||(a.c&&b.c?a.c-b.c:0))}
 function balNote(d){const c=nextDue(d);if(num(d.bal)<=0)return '';
   if(c&&isPaid(d))return 'Paid · next due '+fmtDM(followingDue(d));
-  return [hasStmt(d)?'Statement '+RM(num(d.stmt)):stmtStale(d)?'Enter new statement':'',c?'Due '+fmtDayShort(c):''].filter(Boolean).join(' · ')}
+  return [hasStmt(d)?'Statement'+(stmtOf(d)?' '+fmtDM(stmtOf(d))+':':'')+' '+RM(num(d.stmt)):stmtStale(d)?(nextStmt(d)?'Next statement around '+fmtDM(nextStmt(d)):'Enter new statement'):'',c?'Due '+fmtDayShort(c):''].filter(Boolean).join(' · ')}
 function refreshDue(){document.querySelectorAll('#debts [data-id]').forEach(row=>{const d=S.debts.find(x=>x.id===row.dataset.id);if(!d)return;const s=row.querySelector('[data-dueinfo]');if(s)s.textContent=dueText(d);const w=row.querySelector('[data-paidwrap]');if(w)w.innerHTML=paidTickHtml(d)})}
 
 /* ---------- outputs ---------- */
@@ -436,7 +451,7 @@ function renderOutputs(){
   $('#spendBuf').textContent=RM(buf);
   $('#debtPayLine').textContent=RM(cur.firstDebt);
   $('#burnTotal').textContent=RM(burn);
-  $('#debtTotal').textContent=RM(cur.firstDebt);
+  $('#debtTotal').textContent=RM(cur.firstDebt);$('#debtSum').textContent=RM(debt);
   $('#sampleBanner').hidden=!S.sample;
 }
 function renderChecks(){
@@ -497,10 +512,11 @@ function renderDebts(){
    <label class="f">Outstanding (RM)${amt('bal',d.bal,'Outstanding in RM')}</label>
    <label class="f">Interest rate (% a year)${amt('rate',d.rate,'Interest rate, percent a year')}</label>
    <label class="f">Type<select data-f="type" data-rerender><option value="loan" ${d.type==='loan'?'selected':''}>Loan</option><option value="card" ${d.type==='card'?'selected':''}>Credit card</option></select></label>
-   ${d.type==='card'?`<label class="f">Payment<select data-f="mode" data-rerender><option value="min" ${d.mode==='min'?'selected':''}>Minimum only</option><option value="full" ${d.mode==='full'?'selected':''}>Pay in full</option><option value="fixed" ${d.mode==='fixed'?'selected':''}>Fixed amount</option></select></label>`:'<span></span>'}
-   ${d.type==='card'?`<label class="f">Statement balance (RM)${amtB('stmt',d.stmt,'Statement balance in RM')}</label>`:''}
-   ${d.type==='loan'||d.mode==='fixed'?`<label class="f">Monthly payment (RM)${amt('pmt',d.pmt,'Monthly payment in RM')}</label>`:''}
+   ${d.type==='card'?`<label class="f">Payment<select data-f="mode" data-rerender><option value="min" ${d.mode==='min'?'selected':''}>Minimum only</option><option value="full" ${d.mode==='full'?'selected':''}>Pay in full</option><option value="fixed" ${d.mode==='fixed'?'selected':''}>Fixed amount</option></select></label>`:`<label class="f">Monthly payment (RM)${amt('pmt',d.pmt,'Monthly payment in RM')}</label>`}
+   <label class="f">Statement date<input type="date" data-f="stmtDate" value="${esc(stmtOf(d)?d.stmtDate:'')}"></label>
+   <label class="f">Statement balance (RM)${amtB('stmt',d.stmt,'Statement balance in RM')}</label>
    <label class="f">Next due date<input type="date" data-f="due" value="${esc(dueVal(d))}"></label>
+   ${d.type==='card'&&d.mode==='fixed'?`<label class="f">Monthly payment (RM)${amt('pmt',d.pmt,'Monthly payment in RM')}</label>`:''}
    <p class="hint full duei" data-dueinfo>${esc(dueText(d))}</p>
    <div class="full" data-paidwrap>${paidTickHtml(d)}</div>
    <div class="full" style="display:flex;justify-content:flex-end"><button type="button" data-del>Remove</button></div></div>`).join('')||'<p class="mute">No loans or cards yet.</p>';
@@ -605,7 +621,7 @@ function buildWorkbook(X){
   add('Accounts',[['Account','Balance (RM)','Counted in runway'],...S.assets.map(a=>[a.name,r(num(a.bal)),a.count?'Yes':'No'])],[32,16,18]);
   const ex=L=>[['Item','Amount (RM)','Per','Monthly equivalent (RM)','Essential'],...L.map(e=>[e.name,r(num(e.amt)),e.per==='year'?'Year':'Month',r(monthly(e)),e.ess?'Yes':'No'])];
   add('Personal expenses',ex(S.personal),[34,14,8,22,10]);add('Office expenses',ex(S.office),[40,14,8,22,10]);
-  add('Debts',[['Debt','Type','Outstanding (RM)','Statement balance (RM)','Rate (% a year)','Payment basis','Payment this month (RM)','Next due date','Marked paid','Projected cleared'],...S.debts.map(d=>{const p=cur.payoffs.find(x=>x.id===d.id);return [d.name,d.type==='card'?'Credit card':'Loan',r(num(d.bal)),stmtSet(d)?r(num(d.stmt)):'',num(d.rate),d.type==='card'?({min:'Minimum',full:'Pay in full',fixed:'Fixed'}[d.mode]):'Fixed instalment',r(payNow(d)),num(d.bal)>0?(nextDue(d)?fmtDate(nextDue(d)):'Not set'):'',num(d.bal)>0&&nextDue(d)?(isPaid(d)?'Yes':'No'):'',p?fmtMon(addMonths(cur.start,p.m)):(num(d.bal)>0?'Not within 10 years':'Cleared')]})],[28,12,16,20,14,16,22,16,12,18]);
+  add('Debts',[['Debt','Type','Outstanding (RM)','Statement date','Statement balance (RM)','Rate (% a year)','Payment basis','Payment this month (RM)','Next due date','Marked paid','Projected cleared'],...S.debts.map(d=>{const p=cur.payoffs.find(x=>x.id===d.id);return [d.name,d.type==='card'?'Credit card':'Loan',r(num(d.bal)),stmtOf(d)?fmtDate(stmtOf(d)):'',stmtSet(d)?r(num(d.stmt)):'',num(d.rate),d.type==='card'?({min:'Minimum',full:'Pay in full',fixed:'Fixed'}[d.mode]):'Fixed instalment',r(payNow(d)),num(d.bal)>0?(nextDue(d)?fmtDate(nextDue(d)):'Not set'):'',num(d.bal)>0&&nextDue(d)?(isPaid(d)?'Yes':'No'):'',p?fmtMon(addMonths(cur.start,p.m)):(num(d.bal)>0?'Not within 10 years':'Cleared')]})],[28,12,16,14,20,14,16,22,16,12,18]);
   add('Expected inflows',[['Item','Amount (RM)','Expected date','Confirmed'],...S.inflows.map(f=>[f.name,r(num(f.amt)),f.date,f.sure?'Yes':'No'])],[34,14,14,10]);
   add('24-month projection',[['Month','Current (RM)','Lean (RM)','Stress (RM)'],...Array.from({length:25},(_,m)=>[m===0?'Now':fmtMon(addMonths(cur.start,m)),r(cur.series[m]),r(lean.series[m]),r(str.series[m])])],[12,16,16,16]);
   add('Check-in history',[['Date','Cash (RM)','Debt (RM)','Net worth (RM)','Runway (months)'],...[...checks].sort((a,b)=>a.date<b.date?-1:1).map(h=>[h.date,r(num(h.cash)),r(num(h.debt)),r(num(h.nw)),h.runway==null?'10+ years':r(num(h.runway))])],[12,14,14,16,16]);
