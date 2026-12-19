@@ -62,6 +62,7 @@ p{margin:0 0 10px}
 #readout{font-size:15px;min-height:24px;font-variant-numeric:tabular-nums}
 .hbar{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr) 6.5em;gap:10px;align-items:center;font-size:15px;padding:5px 0;border-bottom:1px solid var(--rule)}
 .hbar .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hbar .n .small{white-space:normal}
 .num{text-align:right;font-variant-numeric:tabular-nums}
 .stackbar{display:flex;height:26px;border-radius:6px;overflow:hidden;margin:10px 0 6px}
 .stackbar i{display:block;height:100%}
@@ -122,6 +123,7 @@ button.mini{min-height:40px;padding:4px 12px;font-size:14px;border-width:1.5px}
 .cf td,.hist td{white-space:nowrap}
 .missrow .n{white-space:normal}
 .paypanel{background:var(--soft);border-radius:12px;padding:12px 14px;margin:6px 0 12px}
+.item>.paypanel{grid-column:1/-1;margin:4px 0 2px}
 .paypanel .pp-h{font-weight:700;margin:0 0 8px;font-size:15px}
 .pp-f{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px}
 @media(max-width:360px){.pp-f{grid-template-columns:minmax(0,1fr)}}
@@ -190,6 +192,7 @@ nav.tabs button:focus-visible{outline-color:var(--brick)}
     <div id="readout" class="mute">Tap or drag on the chart to read a month.</div>
     <svg id="chart" role="img" aria-label="Projected cash balance by month for three scenarios"></svg>
     <h3>Month by month, current scenario</h3>
+    <p class="hint" style="margin-top:0">Each row is a month that ends on the date shown.</p>
     <div class="scroll"><table class="cf" id="cashflow"></table></div>
     <p class="hint">Out is your spending, the buffer for irregular costs and debt payments. In is the money you expect to come in.</p>
   </div>
@@ -236,7 +239,7 @@ nav.tabs button:focus-visible{outline-color:var(--brick)}
     <div id="pendingBox" hidden>
       <div class="total sub"><span>Account balances</span><span id="acctSum"></span></div>
       <div id="pendingRows"></div>
-      <p class="hint">Repayments you confirmed as paid are taken off here until you update the account they came from. Once you change that balance, the app counts them as included.</p>
+      <p class="hint">Repayments and money received that you confirmed count here until you update the account they went from or into. Once you change that balance, the app counts them as included.</p>
     </div>
     <div class="total"><span>Counted in runway</span><span id="assetTotal"></span></div>
     <p class="hint delta" id="assetDelta" hidden></p>
@@ -250,7 +253,7 @@ nav.tabs button:focus-visible{outline-color:var(--brick)}
     <div class="list" id="inflows"><p class="mute">Loading your figures…</p></div>
     <div class="actions"><button type="button" data-add="inflow">Add expected inflow</button></div>
     <h3>Money received</h3>
-    <p class="hint">Your record of fees and other money that came in. It does not change any balance: your bank balances above should already include it.</p>
+    <p class="hint">Your record of fees and other money that came in. Money you confirm with Received counts in your cash until you update the account it went into. A row you add here by hand is a record only: your bank balances above should already include it.</p>
     <div class="list" id="received"><p class="mute">Loading your figures…</p></div>
     <div class="actions"><button type="button" data-add="received">Record money received</button></div>
     <div class="total"><span id="recvMonthLabel">Received this month</span><span id="recvMonth"></span></div>
@@ -340,12 +343,13 @@ nav.tabs button:focus-visible{outline-color:var(--brick)}
 
 <script>
 {
-const BUILD='2026-12-19.1';
+const BUILD='2026-12-19.2';
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const nf=new Intl.NumberFormat('en-MY',{maximumFractionDigits:0});
 const nf2=new Intl.NumberFormat('en-MY',{maximumFractionDigits:2});
-const RM=v=>(v<0?'−RM ':'RM ')+nf.format(Math.abs(Math.round(v)));
+const whole=v=>{const r=Math.round(Math.round(Math.abs(v)*100)/100);return v<0&&r?-r:r};
+const RM=v=>{const r=whole(v);return (r<0?'−RM ':'RM ')+nf.format(Math.abs(r))};
 const RMk=v=>{const a=Math.abs(v);const s=v<0?'−':'';return a>=1e6?s+'RM '+(a/1e6).toFixed(1)+'m':a>=1e3?s+'RM '+Math.round(a/1e3)+'k':s+'RM '+Math.round(a)};
 const uid=()=>Math.random().toString(36).slice(2,10);
 const num=v=>{const n=parseFloat(String(v??'').replace(/[^0-9.\-]/g,''));return isFinite(n)?n:0};
@@ -356,8 +360,11 @@ const todayStr=()=>{const d=new Date();return d.getFullYear()+'-'+pad(d.getMonth
 const parseLocal=s=>{const [y,m,d]=String(s).split('-').map(Number);return new Date(y,(m||1)-1,d||1)};
 const fmtDate=d=>d.toLocaleDateString('en-MY',{day:'numeric',month:'short',year:'numeric'});
 const fmtMon=d=>d.toLocaleDateString('en-MY',{month:'short',year:'numeric'});
-const addMonths=(d,m)=>{const r=new Date(d);const whole=Math.floor(m);r.setMonth(r.getMonth()+whole);r.setDate(r.getDate()+Math.round((m-whole)*30.44));return r};
-const plusMonths=k=>{const d=new Date();d.setMonth(d.getMonth()+k);return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(Math.min(d.getDate(),28))};
+/* m months after d; a day the target month lacks becomes its last day (31 Jan + 1 month = 28 Feb, not 3 Mar) */
+const addMonths=(d,m)=>{const r=new Date(d),whole=Math.floor(m),day=r.getDate();r.setDate(1);r.setMonth(r.getMonth()+whole);r.setDate(Math.min(day,new Date(r.getFullYear(),r.getMonth()+1,0).getDate()));r.setDate(r.getDate()+Math.round((m-whole)*30.44));return r};
+/* the last day that model month m covers: month 1 runs from today to the day before the same date next month */
+const monthEnd=(s,m)=>{const d=addMonths(s,m);d.setDate(d.getDate()-1);return d};
+const plusMonths=k=>{const d=addMonths(today0(),k);return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(Math.min(d.getDate(),28))};
 const ymd=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
 const okDate=v=>/^\d{4}-\d{2}-\d{2}$/.test(v||'');
 const today0=()=>{const d=new Date();d.setHours(0,0,0,0);return d};
@@ -410,7 +417,10 @@ const r2=v=>Math.round(v*100)/100;
 const countedCash=()=>S.assets.filter(a=>a.count).reduce((t,a)=>t+num(a.bal),0);
 const pendingPays=()=>pays().filter(p=>p.pending);
 const pendingSum=()=>pendingPays().reduce((t,p)=>t+num(p.amt),0);
-const cashNow=()=>countedCash()-pendingSum();
+/* money confirmed as received with the Received button counts in the cash until the account it went into is updated */
+const pendingRecv=()=>(Array.isArray(S.received)?S.received:[]).filter(r=>r.pending);
+const recvPendingSum=()=>pendingRecv().reduce((t,r)=>t+num(r.amt),0);
+const cashNow=()=>countedCash()-pendingSum()+recvPendingSum();
 const otherAssets=()=>S.assets.filter(a=>!a.count).reduce((t,a)=>t+num(a.bal),0);
 const acctName=id=>{const a=id&&S.assets.find(x=>x.id===id);return a?nm(a,'Unnamed account'):''};
 /* the payment recorded for the repayment that is currently ticked Paid */
@@ -445,7 +455,7 @@ function simulate(kind,N=120,opt={}){
   let exp=items.reduce((t,e)=>t+monthly(e),0)*(1+num(st.bufferPct)/100);
   if(kind==='stress')exp*=1+num(st.stressPct)/100;
   const start=new Date();start.setHours(0,0,0,0);
-  const series=[cash],payoffs=[],flows=[];let runout=null,firstDebt=0,firstInterest=0;
+  const series=[cash],payoffs=[],flows=[];let runout=cash<0?0:null,firstDebt=0,firstInterest=0;
   for(let m=1;m<=N;m++){
     let pay=0,intr=0,due=0;
     for(const x of debts){
@@ -460,7 +470,7 @@ function simulate(kind,N=120,opt={}){
     if(runout===null&&cash<0){runout=out>0?(m-1)+Math.max(0,prev)/out:m}
     series.push(cash);flows.push({inflow,spend:exp+shock,pay,end:cash});
   }
-  return {series,runout,payoffs,exp,firstDebt,firstInterest,start,flows};
+  return {series,runout,payoffs,exp,firstDebt,firstInterest,start,flows,ends:debts.map(x=>({id:x.d.id,bal:x.bal}))};
 }
 
 /* ---------- repayment due dates ---------- */
@@ -561,11 +571,13 @@ function unpay(d){
 /* Updating an account's balance means it now shows the repayments paid from it. */
 let balEdit=null;
 function commitBalEdit(keep){const e=balEdit;if(!e)return;const a=S.assets.find(x=>x.id===e.id);if(!keep)balEdit=null;if(!a||num(a.bal)===e.before)return;if(keep)balEdit={id:a.id,before:num(a.bal)};
-  const ps=pendingPays().filter(p=>p.from===a.id||(a.count&&!S.assets.some(x=>x.id===p.from)));if(!ps.length)return;
-  ps.forEach(p=>{p.pending=false;p.inOn=todayStr()});changed();
-  undo=()=>{ps.forEach(p=>{p.pending=true;delete p.inOn})};
-  const tot=ps.reduce((t,p)=>t+num(p.amt),0);
-  toast(nm(a,'Account')+' updated, so the '+RM(tot)+(ps.length>1?' of repayments paid from it now count':' repayment paid from it now counts')+' as included in its balance.',true)}
+  const mine=id=>id===a.id||(a.count&&!S.assets.some(x=>x.id===id));
+  const ps=pendingPays().filter(p=>mine(p.from)),rs=pendingRecv().filter(r=>mine(r.into));if(!ps.length&&!rs.length)return;
+  ps.forEach(p=>{p.pending=false;p.inOn=todayStr()});rs.forEach(r=>{r.pending=false;r.inOn=todayStr()});changed();
+  undo=()=>{ps.forEach(p=>{p.pending=true;delete p.inOn});rs.forEach(r=>{r.pending=true;delete r.inOn})};
+  const pt=ps.reduce((t,p)=>t+num(p.amt),0),rt=rs.reduce((t,r)=>t+num(r.amt),0);
+  const parts=[ps.length?'the '+RM(pt)+(ps.length>1?' of repayments':' repayment')+' paid from it':'',rs.length?'the '+RM(rt)+' received into it':''].filter(Boolean);
+  toast(nm(a,'Account')+' updated, so '+parts.join(' and ')+(ps.length+rs.length>1?' now count':' now counts')+' as included in its balance.',true)}
 /* unpaid repayments by date first, then debts with no date, then this cycle's paid ones */
 function dueRows(){const rank=x=>!x.c?1:isPaid(x.d)?2:0;return S.debts.filter(d=>num(d.bal)>0||isPaid(d)).map(d=>({d,c:nextDue(d)})).sort((a,b)=>rank(a)-rank(b)||(a.c&&b.c?a.c-b.c:0))}
 function balNote(d){const c=nextDue(d);if(num(d.bal)<=0)return '';
@@ -614,18 +626,18 @@ function renderOutputs(){
   $('#topItems').innerHTML=items.map(([n,v])=>`<div class="hbar"><span class="n">${esc(n)}</span><div class="bar"><i style="width:${v/mx*100}%"></i></div><span class="num">${esc(RM(v))}</span></div>`).join('')||'<p class="mute">No expenses entered yet.</p>';
   const left=S.debts.filter(d=>num(d.bal)>0&&!cur.payoffs.find(p=>p.id===d.id));
   const prow=(n,when,sub,red)=>`<div class="hbar" style="grid-template-columns:minmax(0,1fr) auto"><span class="n">${esc(n)}${sub?`<br><span class="mute small">${esc(sub)}</span>`:''}</span><span class="num" ${red?'style="color:var(--brick)"':''}>${esc(when)}</span></div>`;
-  $('#payoff').innerHTML=(cur.payoffs.length||left.length)?cur.payoffs.map(p=>{const d=S.debts.find(x=>x.id===p.id);const fr=d&&(d.type==='loan'||d.mode==='fixed')&&num(d.pmt)>0?'Frees up '+RM(num(d.pmt))+' a month':'';return prow(p.name,fmtMon(addMonths(cur.start,p.m))+' ('+p.m+' mo)',fr)}).join('')+
-    left.map(d=>prow(nm(d,'Unnamed debt'),'Not within 10 years','Payment barely covers the interest',true)).join(''):'<p class="mute">No debts entered.</p>';
+  $('#payoff').innerHTML=(cur.payoffs.length||left.length)?cur.payoffs.map(p=>{const d=S.debts.find(x=>x.id===p.id);const fr=d&&(d.type==='loan'||d.mode==='fixed')&&num(d.pmt)>0?'Frees up '+RM(num(d.pmt))+' a month':'';return prow(p.name,fmtMon(monthEnd(cur.start,p.m))+' ('+p.m+' mo)',fr)}).join('')+
+    left.map(d=>{const e=cur.ends.find(x=>x.id===d.id),pm=d.type==='card'&&d.mode!=='fixed'?1:num(d.pmt);return prow(nm(d,'Unnamed debt'),'Not within 10 years',!(pm>0)?'No monthly payment entered':e&&e.bal>=num(d.bal)?'The payment does not cover the interest, so the balance grows':e&&e.bal<num(d.bal)*0.9?'About '+RM(e.bal)+' still owed after 10 years':'The payment barely covers the interest',true)}).join(''):'<p class="mute">No debts entered.</p>';
   const dr=dueRows();$('#duePanel').hidden=!(dr.length||miss.length);
   $('#dueList').innerHTML=miss.map(({d,p})=>{const n=-daysTo(p),nmd=nm(d,'Unnamed debt'),a=missAmt(d);
     return `<div class="hbar missrow" data-list="debts" data-id="${esc(d.id)}" style="grid-template-columns:6.2em minmax(0,1fr) auto"><span class="warn">${esc(fmtDayShort(p))}</span><span class="n">${esc(nmd)}<br><span class="small warn">${n===1?'Yesterday':n+' days ago'} · not ticked as paid</span></span><span class="num">${a!=null?`<span class="amtv">${esc(RM(a))}</span><br>`:''}<label class="paidtick"><input type="checkbox" data-f="paidprev" ${confirmFor(d,'prev','due')?'checked':''} aria-label="Paid: ${esc(nmd)}, due ${esc(fmtDayShort(p))}">Paid</label></span></div>`+(confirmFor(d,'prev','due')?payPanelHtml(d):'')}).join('')+dr.map(({d,c})=>{const paid=isPaid(d),n=c?daysTo(c):null,hot=c&&!paid&&n<=num(st.dueSoonDays),nmd=nm(d,'Unnamed debt');
     return `<div class="hbar${paid?' paidrow':''}" data-list="debts" data-id="${esc(d.id)}" style="grid-template-columns:6.2em minmax(0,1fr) auto"><span ${hot?'style="color:var(--brick);font-weight:700"':'class="mute"'}>${c?esc(fmtDayShort(c)):'No date'}</span><span class="n">${esc(nmd)}<br><span class="mute small">${!c?'Set it on the Debts tab':paid?(num(d.bal)>0?'Paid · next '+esc(fmtDM(followingDue(d))):'Paid · nothing more owed'):esc(whenText(n))}</span></span><span class="num"><span class="amtv">${esc(dueAmt(d))}</span>${c?`<br><label class="paidtick"><input type="checkbox" data-f="paidtick" ${paid||confirmFor(d,'cur','due')?'checked':''} aria-label="Paid: ${esc(nmd)}, due ${esc(fmtDayShort(c))}">Paid</label>`:''}</span></div>`+(confirmFor(d,'cur','due')?payPanelHtml(d):'')}).join('');
   renderChecks(burn);
   sims={cur,lean,str};drawChart();
-  const n0=v=>nf.format(Math.round(v)).replace(/^-/,'−');
-  $('#cashflow').innerHTML='<thead><tr><th>Month to</th><th class="num">In (RM)</th><th class="num">Out (RM)</th><th class="num">Cash at end (RM)</th></tr></thead><tbody>'+cur.flows.slice(0,6).map((f,i)=>`<tr><td>${esc(fmtDM(addMonths(cur.start,i+1)))}</td><td class="num">${f.inflow?esc(n0(f.inflow)):'–'}</td><td class="num">${esc(n0(f.spend+f.pay))}</td><td class="num"${f.end<0?' style="color:var(--brick);font-weight:700"':''}>${esc(n0(f.end))}</td></tr>`).join('')+'</tbody>';
+  const n0=v=>nf.format(whole(v)).replace(/^-/,'−');
+  $('#cashflow').innerHTML='<thead><tr><th>Month to</th><th class="num">In (RM)</th><th class="num">Out (RM)</th><th class="num">Cash at end (RM)</th></tr></thead><tbody>'+cur.flows.slice(0,6).map((f,i)=>`<tr><td>${esc(fmtDM(monthEnd(cur.start,i+1)))}</td><td class="num">${f.inflow?esc(n0(f.inflow)):'–'}</td><td class="num">${esc(n0(f.spend+f.pay))}</td><td class="num"${f.end<0?' style="color:var(--brick);font-weight:700"':''}>${esc(n0(f.end))}</td></tr>`).join('')+'</tbody>';
   const prevC=[...checks].filter(h=>h.date<todayStr()).sort((a,b)=>a.date<b.date?1:-1)[0];
-  const since=(now,was)=>{const d=Math.round(now)-Math.round(was),w=' your '+fmtDM(parseLocal(prevC.date))+' check-in';return d===0?'Same as'+w:(d>0?'Up ':'Down ')+RM(Math.abs(d))+' since'+w};
+  const since=(now,was)=>{const d=whole(now)-whole(was),w=' your '+fmtDM(parseLocal(prevC.date))+' check-in';return d===0?'Same as'+w:(d>0?'Up ':'Down ')+RM(Math.abs(d))+' since'+w};
   $('#assetDelta').hidden=$('#debtDelta').hidden=!prevC;
   if(prevC){$('#assetDelta').textContent=since(cash,num(prevC.cash));$('#debtDelta').textContent=since(debt,num(prevC.debt))}
   $('#checkinDebtSum').textContent=RM(debt);
@@ -634,9 +646,10 @@ function renderOutputs(){
   $('#recvMonth').textContent=RM(S.received.filter(r=>(r.date||'').slice(0,7)===mk).reduce((t,r)=>t+num(r.amt),0));
   renderRecvPanel(burn);
   $('#assetTotal').textContent=RM(cash);
-  {const pend=pendingPays();$('#pendingBox').hidden=!pend.length;
-   if(pend.length){$('#acctSum').textContent=RM(countedCash());
-    $('#pendingRows').innerHTML=pend.map(p=>{const an=acctName(p.from);return `<div class="hbar pendrow" style="grid-template-columns:minmax(0,1fr) auto"><span class="n">${esc(p.name||'Repayment')}, paid ${esc(okDate(p.date)?fmtDM(parseLocal(p.date)):'')}<br><span class="mute small">${esc(an?'From '+an+', not yet in its balance':'Not yet in your account balances')}</span></span><span class="num">${esc(RM(-num(p.amt)))}<br><button type="button" class="mini" data-absorb="${esc(p.id)}">Already in it</button></span></div>`}).join('')}}
+  {const pend=pendingPays(),prc=pendingRecv();$('#pendingBox').hidden=!(pend.length||prc.length);
+   if(pend.length||prc.length){$('#acctSum').textContent=RM(countedCash());
+    $('#pendingRows').innerHTML=pend.map(p=>{const an=acctName(p.from);return `<div class="hbar pendrow" style="grid-template-columns:minmax(0,1fr) auto"><span class="n">${esc(p.name||'Repayment')}, paid ${esc(okDate(p.date)?fmtDM(parseLocal(p.date)):'')}<br><span class="mute small">${esc(an?'From '+an+', not yet in its balance':'Not yet in your account balances')}</span></span><span class="num">${esc(RM(-num(p.amt)))}<br><button type="button" class="mini" data-absorb="${esc(p.id)}">Already in it</button></span></div>`}).join('')+
+    prc.map(r=>{const an=acctName(r.into);return `<div class="hbar pendrow" style="grid-template-columns:minmax(0,1fr) auto"><span class="n">${esc(r.name||'Money received')}, received ${esc(okDate(r.date)?fmtDM(parseLocal(r.date)):'')}<br><span class="mute small">${esc(an?'Into '+an+', not yet in its balance':'Not yet in your account balances')}</span></span><span class="num">${esc('+'+RM(num(r.amt)))}<br><button type="button" class="mini" data-absorb="${esc(r.id)}">Already in it</button></span></div>`}).join('')}}
   $('#personalTotal').textContent=RM(pers);$('#officeTotal').textContent=RM(off);
   $('#spendTotal').textContent=RM(pers+off);
   $('#bufLabel').textContent='Buffer for irregular costs ('+nf2.format(num(st.bufferPct))+'%)';
@@ -679,15 +692,16 @@ function drawTrend(){
   tsvg.setAttribute('viewBox',`0 0 ${W} ${H}`);tsvg.innerHTML=g;
 }
 new ResizeObserver(()=>drawTrend()).observe(tsvg);
-/* Money received, by calendar month, for the last 12 months */
+/* Money received, by calendar month, for the last 12 months (this month and the 11 before it) */
+function recvMonths(){const now=new Date(),months=[];for(let i=11;i>=0;i--){const d=new Date(now.getFullYear(),now.getMonth()-i,1);months.push({k:d.getFullYear()+'-'+pad(d.getMonth()+1),d,v:0})}
+  for(const r of S.received){if(!okDate(r.date)||!(num(r.amt)>0))continue;const m=months.find(m=>m.k===r.date.slice(0,7));if(m)m.v+=num(r.amt)}return months}
 function renderRecvPanel(burn){
   const rp=S.received.filter(r=>okDate(r.date)&&num(r.amt)>0);$('#recvPanel').hidden=!rp.length;if(!rp.length)return;
-  const now=new Date(),months=[];for(let i=11;i>=0;i--){const d=new Date(now.getFullYear(),now.getMonth()-i,1);months.push({k:d.getFullYear()+'-'+pad(d.getMonth()+1),d,v:0})}
-  for(const r of rp){const m=months.find(m=>m.k===r.date.slice(0,7));if(m)m.v+=num(r.amt)}
+  const months=recvMonths();
   const mx=Math.max(...months.map(m=>m.v),1),tot=months.reduce((t,m)=>t+m.v,0);
   $('#recvBars').innerHTML=months.map(m=>`<div class="mb" title="${esc(fmtMon(m.d)+': '+RM(m.v))}"><i style="height:${m.v>0?Math.max(3,Math.round(m.v/mx*92)):0}px"></i><span>${esc(m.d.toLocaleDateString('en-MY',{month:'short'}))}</span></div>`).join('');
   $('#recvBars').setAttribute('aria-label','Money received by month: '+months.filter(m=>m.v).map(m=>fmtMon(m.d)+' '+RM(m.v)).join(', '));
-  const first=rp.map(r=>r.date.slice(0,7)).sort()[0],fi=months.findIndex(m=>m.k>=first),n=fi<0?12:12-fi;
+  const first=rp.map(r=>r.date.slice(0,7)).sort()[0],fi=months.findIndex(m=>m.k>=first),n=fi<0?0:12-fi;
   $('#recvSum').textContent=RM(months[11].v)+' this month · '+RM(tot)+' over the last 12 months'+(n>=3?' · about '+RM(tot/n)+' a month on average since '+fmtMon(months[12-n].d)+', against a monthly burn of '+RM(burn):'')+'.';
 }
 function renderChecks(plan){
@@ -711,14 +725,14 @@ function drawChart(hover){
   for(let v=Math.ceil(lo/st)*st;v<=hi;v+=st)ticks.push(v);
   let g=ticks.map(v=>`<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--rule)" stroke-width="${v===0?2:1}"/><text x="${L-6}" y="${y(v)+4}" text-anchor="end" font-size="12" fill="var(--mute)">${esc(RMk(v).replace('RM ',''))}</text>`).join('');
   if(lo<0)g+=`<rect x="${L}" y="${y(0)}" width="${W-L-R}" height="${H-B-y(0)}" fill="var(--brick)" opacity=".08"/>`;
-  for(let m=0;m<=M;m+=(W<560?12:6)){g+=`<text x="${x(m)}" y="${H-6}" text-anchor="${m===0?'start':m===M?'end':'middle'}" font-size="12" fill="var(--mute)">${m===0?'Now':esc(fmtMon(addMonths(sims.cur.start,m)))}</text>`}
+  for(let m=0;m<=M;m+=(W<560?12:6)){g+=`<text x="${x(m)}" y="${H-6}" text-anchor="${m===0?'start':m===M?'end':'middle'}" font-size="12" fill="var(--mute)">${m===0?'Now':esc(fmtMon(monthEnd(sims.cur.start,m)))}</text>`}
   const col={cur:'var(--ink)',lean:'var(--lean)',str:'var(--brick)'};
   g+=`<clipPath id="clip"><rect x="${L}" y="${T}" width="${W-L-R}" height="${H-T-B}"/></clipPath>`;
   for(const k of ['lean','str','cur']){const s=sims[k].series.slice(0,M+1);g+=`<polyline clip-path="url(#clip)" fill="none" stroke="${col[k]}" stroke-width="${k==='cur'?3:2.2}" stroke-linejoin="round" points="${s.map((v,i)=>x(i).toFixed(1)+','+y(v).toFixed(1)).join(' ')}"/>`}
   for(const p of sims.cur.payoffs.filter(p=>p.m<=M&&sims.cur.series[p.m]>=lo)){g+=`<circle cx="${x(p.m)}" cy="${y(sims.cur.series[p.m])}" r="4.5" fill="var(--panel)" stroke="var(--ink)" stroke-width="2"><title>${esc(p.name)} cleared</title></circle>`}
   if(hover!=null){g+=`<line x1="${x(hover)}" x2="${x(hover)}" y1="${T}" y2="${H-B}" stroke="var(--mute)" stroke-dasharray="3 3"/>`;
     for(const k of ['cur','lean','str'])g+=`<circle cx="${x(hover)}" cy="${y(Math.max(lo,sims[k].series[hover]))}" r="4" fill="${col[k]}"/>`;
-    const d=addMonths(sims.cur.start,hover);const cl=sims.cur.payoffs.filter(p=>p.m===hover).map(p=>p.name+' cleared').join(', ');
+    const d=monthEnd(sims.cur.start,hover);const cl=sims.cur.payoffs.filter(p=>p.m===hover).map(p=>p.name+' cleared').join(', ');
     $('#readout').textContent=(hover===0?'Now':fmtDate(d))+': current '+RM(sims.cur.series[hover])+', lean '+RM(sims.lean.series[hover])+', stress '+RM(sims.str.series[hover])+(cl?'. '+cl:'');}
   svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.innerHTML=g;
 }
@@ -740,8 +754,21 @@ function renderDebtBals(){
 }
 function inflowNote(f){if(!(num(f.amt)>0))return '';if(!okDate(f.date))return 'No date, so it is left out of the runway until you set one.';
   return parseLocal(f.date)<today0()?'Its date has passed, so it is left out of the runway. Tap Received if it arrived, or change the date.':''}
+/* Received: confirm the amount and the account it went into */
+let receiving=null;
+function recvIntoDefault(){const ok=id=>S.assets.some(a=>a.id===id&&a.count);if(S.recvInto&&ok(S.recvInto))return S.recvInto;const a=S.assets.find(a=>a.count);return a?a.id:''}
+function recvInfo(amt,into,exp){const a=Math.max(0,num(amt)),c0=cashNow(),an=acctName(into),rest=r2(num(exp)-a);if(!(a>0))return 'Enter the amount received.';
+  return 'Cash counted '+RM(c0)+' → '+RM(c0+a)+(an?'. Your '+an+' balance stays as you entered it until you update it.':'.')+(rest>=1?' The other '+RM(rest)+' stays in expected money.':'')}
+function recvPanelHtml(f){const c=receiving,acc=S.assets.filter(a=>a.count||a.id===c.into);
+  return `<div class="paypanel" data-rcpanel data-id="${esc(f.id)}"><p class="pp-h">Record “${esc(nm(f,'this money'))}” as received today</p>`+
+   `<div class="pp-f"><label class="f">Amount received (RM)<input class="amt" inputmode="decimal" autocomplete="off" data-rcamt data-n value="${esc(fmtIn(c.amt))}" placeholder="0"></label>`+
+   (acc.length?`<label class="f">Paid into<select data-rcinto>${acc.map(a=>`<option value="${esc(a.id)}" ${a.id===c.into?'selected':''}>${esc(nm(a,'Unnamed account'))}</option>`).join('')}</select></label>`:'')+'</div>'+
+   `<p class="small pp-i" data-rcinfo>${esc(recvInfo(c.amt,c.into,c.exp))}</p>`+
+   `<div class="actions"><button type="button" class="primary" data-rc="confirm">Confirm received</button><button type="button" data-rc="already">Already in my balance</button><button type="button" data-rc="cancel">Cancel</button></div>`+
+   `<p class="hint">Already in my balance records it without changing your cash counted. Use it if the balance above already shows this money.</p></div>`}
+function closeRecv(){if(!receiving)return;receiving=null;document.querySelectorAll('[data-rcpanel]').forEach(e=>e.remove())}
 function renderInflows(){
-  $('#inflows').innerHTML=S.inflows.map(f=>`<div class="item" data-list="inflows" data-id="${esc(f.id)}"><input aria-label="What it is" placeholder="What it is" data-f="name" value="${esc(f.name)}">${amt('amt',f.amt,'Amount in RM')}${delBtn}<div class="meta"><label>Expected <input type="date" data-f="date" value="${esc(f.date)}" style="width:auto;display:inline-block"></label>${chk('sure',f.sure,'Confirmed')}<button type="button" class="mini" data-recv>Received</button></div><p class="hint warn note" data-infnote ${inflowNote(f)?'':'hidden'}>${esc(inflowNote(f))}</p></div>`).join('')||'<p class="mute">None expected.</p>';
+  $('#inflows').innerHTML=S.inflows.map(f=>`<div class="item" data-list="inflows" data-id="${esc(f.id)}"><input aria-label="What it is" placeholder="What it is" data-f="name" value="${esc(f.name)}">${amt('amt',f.amt,'Amount in RM')}${delBtn}<div class="meta"><label>Expected <input type="date" data-f="date" value="${esc(f.date)}" style="width:auto;display:inline-block"></label>${chk('sure',f.sure,'Confirmed')}<button type="button" class="mini" data-recv>Received</button></div><p class="hint warn note" data-infnote ${inflowNote(f)?'':'hidden'}>${esc(inflowNote(f))}</p>${receiving&&receiving.id===f.id?recvPanelHtml(f):''}</div>`).join('')||'<p class="mute">None expected.</p>';
 }
 let recvAll=false;
 function renderReceived(){
@@ -802,6 +829,8 @@ function onField(ev){
 document.addEventListener('input',onField);document.addEventListener('change',onField);
 document.addEventListener('input',ev=>{const t=ev.target;if(!confirming||!t||!t.matches||!t.matches('[data-payamt]'))return;confirming.amt=num(t.value);const pn=t.closest('[data-paypanel]'),d=S.debts.find(x=>x.id===confirming.id);if(pn&&d)updPayInfo(pn,d)});
 document.addEventListener('change',ev=>{const t=ev.target;if(!confirming||!t||!t.matches||!t.matches('[data-payfrom]'))return;confirming.from=t.value;const pn=t.closest('[data-paypanel]'),d=S.debts.find(x=>x.id===confirming.id);if(pn&&d)updPayInfo(pn,d)});
+document.addEventListener('input',ev=>{const t=ev.target;if(!receiving||!t||!t.matches||!t.matches('[data-rcamt]'))return;receiving.amt=num(t.value);const x=t.closest('[data-rcpanel]')?.querySelector('[data-rcinfo]');if(x)x.textContent=recvInfo(receiving.amt,receiving.into,receiving.exp)});
+document.addEventListener('change',ev=>{const t=ev.target;if(!receiving||!t||!t.matches||!t.matches('[data-rcinto]'))return;receiving.into=t.value;const x=t.closest('[data-rcpanel]')?.querySelector('[data-rcinfo]');if(x)x.textContent=recvInfo(receiving.amt,receiving.into,receiving.exp)});
 document.addEventListener('focusin',ev=>{const t=ev.target;if(!loaded||!t||!t.matches||!t.matches('#assets input[data-f=bal]'))return;const row=t.closest('[data-list=assets]'),a=row&&S.assets.find(x=>x.id===row.dataset.id);balEdit=a?{id:a.id,before:num(a.bal)}:null});
 const TYPE_SEL='input:not([type=checkbox]):not([type=file]),select,textarea';
 document.addEventListener('focusin',ev=>{const t=ev.target;if(!t||!t.matches)return;
@@ -825,27 +854,38 @@ document.addEventListener('click',ev=>{
     const ai=pn.querySelector('[data-payamt]'),fi=pn.querySelector('[data-payfrom]');if(ai)confirming.amt=num(ai.value);if(fi)confirming.from=fi.value;
     if(b.dataset.pay==='confirm'&&!(confirming.amt>0)){toast('Enter the amount you paid, or tap Mark paid only.');if(ai)ai.focus();return}
     const c=confirming;confirming=null;recordPayment(d,c,b.dataset.pay==='confirm');return}
-  if(b.dataset.absorb){const p=pays().find(x=>x.id===b.dataset.absorb);if(!p||!p.pending)return;p.pending=false;p.inOn=todayStr();changed();
-    undo=()=>{p.pending=true;delete p.inOn};toast('Counted as already in '+(acctName(p.from)?'the '+acctName(p.from)+' balance':'your account balances')+'.',true);return}
-  if('recv' in b.dataset){const row=b.closest('[data-list="inflows"]');if(!row)return;const i=S.inflows.findIndex(x=>x.id===row.dataset.id);if(i<0)return;
-    const [f]=S.inflows.splice(i,1),r={id:uid(),name:f.name||'Money received',amt:num(f.amt),date:todayStr()};S.received.push(r);
-    renderInflows();renderReceived();changed();
-    undo=()=>{S.received=S.received.filter(x=>x.id!==r.id);S.inflows.splice(Math.min(i,S.inflows.length),0,f);renderInflows();renderReceived()};
-    toast('Recorded as received today. Check that your bank balance above includes it.',true);return}
+  if(b.dataset.absorb){const p=pays().find(x=>x.id===b.dataset.absorb)||S.received.find(x=>x.id===b.dataset.absorb);if(!p||!p.pending)return;p.pending=false;p.inOn=todayStr();changed();
+    const an=acctName(p.from||p.into);undo=()=>{p.pending=true;delete p.inOn};toast('Counted as already in '+(an?'the '+an+' balance':'your account balances')+'.',true);return}
+  if('recv' in b.dataset){const row=b.closest('[data-list="inflows"]');if(!row)return;const f=S.inflows.find(x=>x.id===row.dataset.id);if(!f)return;
+    if(receiving&&receiving.id===f.id){closeRecv();return}
+    closeRecv();receiving={id:f.id,amt:r2(num(f.amt)),into:recvIntoDefault(),exp:num(f.amt)};row.insertAdjacentHTML('beforeend',recvPanelHtml(f));return}
+  if(b.dataset.rc){const pn=b.closest('[data-rcpanel]'),i=receiving?S.inflows.findIndex(x=>x.id===receiving.id):-1;if(!pn||i<0){closeRecv();return}
+    if(b.dataset.rc==='cancel'){closeRecv();return}
+    const ai=pn.querySelector('[data-rcamt]'),ii=pn.querySelector('[data-rcinto]');if(ai)receiving.amt=num(ai.value);if(ii)receiving.into=ii.value;
+    const apply=b.dataset.rc==='confirm',a=r2(Math.max(0,receiving.amt));
+    if(!(a>0)){toast('Enter the amount received.');if(ai)ai.focus();return}
+    const c=receiving;receiving=null;
+    const f=S.inflows[i],was=f.amt,rest=r2(num(f.amt)-a),keep=rest>=1,r={id:uid(),name:f.name||'Money received',amt:a,date:todayStr()},prevInto=S.recvInto;
+    if(keep)f.amt=rest;else S.inflows.splice(i,1);
+    if(apply){r.into=c.into||'';r.pending=true;if(c.into)S.recvInto=c.into}
+    S.received.push(r);renderInflows();renderReceived();changed();
+    undo=()=>{S.received=S.received.filter(x=>x.id!==r.id);if(keep)f.amt=was;else S.inflows.splice(Math.min(i,S.inflows.length),0,f);S.recvInto=prevInto;renderInflows();renderReceived()};
+    const an=acctName(r.into),more=keep?' The other '+RM(rest)+' stays in expected money.':'';
+    toast((apply?'Recorded as received today. Cash counted is '+RM(a)+' higher until you update '+(an?'the '+an+' balance':'your account balances')+'.':'Recorded as received today. Check that your bank balance above includes it.')+more,true);return}
   if(b.dataset.add){const k=b.dataset.add;
     const L={asset:'assets',inflow:'inflows',received:'received',personal:'personal',office:'office',loan:'debts',card:'debts'}[k];
     const it=k==='asset'?{id:uid(),name:'',bal:0,count:true}:k==='received'?{id:uid(),name:'',amt:0,date:todayStr()}:k==='inflow'?{id:uid(),name:'',amt:0,date:plusMonths(1),sure:false}:k==='loan'?{id:uid(),name:'',type:'loan',bal:0,rate:0,mode:'fixed',pmt:0,due:''}:k==='card'?{id:uid(),name:'',type:'card',bal:0,rate:18,mode:'min',pmt:0,due:''}:{id:uid(),name:'',amt:0,ess:true,per:'month'};
     S[L].push(it);renderList(L);changed();
     const el=document.querySelector(`[data-list="${L}"][data-id="${it.id}"] input[data-f=name]`);if(el)el.focus();return}
   if('del' in b.dataset){const row=b.closest('[data-list]');if(!row)return;const L=row.dataset.list,arr=S[L];const i=arr.findIndex(x=>x.id===row.dataset.id);if(i<0)return;
-    const [it]=arr.splice(i,1);if(L==='debts'&&confirming&&confirming.id===it.id)confirming=null;renderList(L);changed();
+    const [it]=arr.splice(i,1);if(L==='debts'&&confirming&&confirming.id===it.id)confirming=null;if(L==='inflows'&&receiving&&receiving.id===it.id)receiving=null;renderList(L);changed();
     undo=()=>{S[L].splice(Math.min(i,S[L].length),0,it);renderList(L)};
     toast('Removed '+(it.name||'item'),true);return}
 });
 $('#toastBtn').addEventListener('click',()=>{if(!undo)return;const u=undo;undo=null;u();changed();toast('Restored')});
 let tt=null;function toast(msg,canUndo){if(!canUndo)undo=null;$('#toastMsg').textContent=msg;$('#toastBtn').hidden=!canUndo;$('#toast').style.display='flex';clearTimeout(tt);tt=setTimeout(()=>{$('#toast').style.display='none'},canUndo?7000:3000)}
 
-$('#clearSample').addEventListener('click',()=>{if(!loaded)return;confirming=null;const prev=S;S=blank();renderEditors();changed();go('checkin',{top:true});undo=()=>{S=prev;renderEditors()};toast('Sample cleared. Enter your own figures.',true)});
+$('#clearSample').addEventListener('click',()=>{if(!loaded)return;confirming=null;receiving=null;const prev=S;S=blank();renderEditors();changed();go('checkin',{top:true});undo=()=>{S=prev;renderEditors()};toast('Sample cleared. Enter your own figures.',true)});
 $('#saveCheckin').addEventListener('click',()=>{
   if(!loaded)return;
   if(S.sample){toast('These are still sample figures. Tap “Clear sample and start” at the top first.');window.scrollTo(0,0);return}
@@ -860,7 +900,7 @@ $('#saveCheckin').addEventListener('click',()=>{
 });
 function restoreFrom(o){
   if(!o||!o.state||!Array.isArray(o.state.assets))throw new Error('not a backup');
-  const prevS=S,prevC=checks;confirming=null;balEdit=null;
+  const prevS=S,prevC=checks;confirming=null;receiving=null;balEdit=null;
   const d=clone(o.state);delete d._rev;delete d._dev;delete d._at;delete d.drive;delete d.autoDrive;
   S={...blank(),...d,settings:{...defaults,...(d.settings||{})}};
   if(Array.isArray(o.history))checks=clone(o.history);
@@ -876,7 +916,7 @@ const XLSX_MIME='application/vnd.openxmlformats-officedocument.spreadsheetml.she
 function loadXLSX(){if(window.XLSX)return Promise.resolve(window.XLSX);if(XL)return XL;XL=new Promise((res,rej)=>{const s=document.createElement('script');s.src='xlsx.full.min.js';s.onload=()=>window.XLSX?res(window.XLSX):rej(new Error('Excel library did not load'));s.onerror=()=>{XL=null;rej(new Error('Excel library could not be loaded'))};document.head.appendChild(s)});return XL}
 function buildWorkbook(X){
   const cur=simulate('current'),lean=simulate('lean'),str=simulate('stress'),cs=simulate('current',120,{sureOnly:true}),st=S.settings;
-  const yearAgo=addMonths(today0(),-12),recv12=S.received.filter(x=>okDate(x.date)&&parseLocal(x.date)>=yearAgo).reduce((t,x)=>t+num(x.amt),0);
+  const recv12=recvMonths().reduce((t,m)=>t+m.v,0);
   const cash=cashNow(),other=otherAssets(),debt=S.debts.reduce((t,d)=>t+num(d.bal),0);
   const pers=S.personal.reduce((t,e)=>t+monthly(e),0),off=S.office.reduce((t,e)=>t+monthly(e),0),buf=(pers+off)*num(st.bufferPct)/100;
   const r=x=>Math.round(x*100)/100,rd=s=>s.runout===null?'More than 10 years':r(s.runout),dt=s=>s.runout===null?'':fmtDate(addMonths(s.start,s.runout));
@@ -884,16 +924,16 @@ function buildWorkbook(X){
   const add=(name,rows,w)=>{const ws=X.utils.aoa_to_sheet(rows);if(w)ws['!cols']=w.map(c=>({wch:c}));X.utils.book_append_sheet(wb,ws,name)};
   add('Summary',[['Savings runway backup'],['Prepared',new Date().toLocaleString('en-MY')],['Last check-in',S.lastCheckin?fmtDate(parseLocal(S.lastCheckin)):'None'],[],
     ['Scenario','Runway (months)','Cash runs out around'],['Current',rd(cur),dt(cur)],['Lean (essentials only)',rd(lean),dt(lean)],['Stress (shock, higher costs, no inflows)',rd(str),dt(str)],['Current, counting only confirmed inflows',rd(cs),dt(cs)],[],
-    ['Figure','RM'],['Account balances counted',r(countedCash())],['Repayments paid, not yet in those balances',r(-pendingSum())||0],['Cash counted in runway',r(cash)],['Other assets not counted',r(other)],['Total debt',r(debt)],['Net worth',r(cash+other-debt)],['Money received in the last 12 months',r(recv12)],[],
+    ['Figure','RM'],['Account balances counted',r(countedCash())],['Repayments paid, not yet in those balances',r(-pendingSum())||0],['Money received, not yet in those balances',r(recvPendingSum())],['Cash counted in runway',r(cash)],['Other assets not counted',r(other)],['Total debt',r(debt)],['Net worth',r(cash+other-debt)],['Money received in the last 12 months',r(recv12)],[],
     ['Monthly burn','RM'],['Personal',r(pers)],['Office',r(off)],['Irregular cost buffer',r(buf)],['Debt payments (this month)',r(cur.firstDebt)],['Total',r(pers+off+buf+cur.firstDebt)]],[40,18,22]);
   add('Accounts',[['Account','Balance (RM)','Counted in runway'],...S.assets.map(a=>[a.name,r(num(a.bal)),a.count?'Yes':'No'])],[32,16,18]);
   const ex=L=>[['Item','Amount (RM)','Per','Monthly equivalent (RM)','Essential'],...L.map(e=>[e.name,r(num(e.amt)),e.per==='year'?'Year':'Month',r(monthly(e)),e.ess?'Yes':'No'])];
   add('Personal expenses',ex(S.personal),[34,14,8,22,10]);add('Office expenses',ex(S.office),[40,14,8,22,10]);
-  add('Debts',[['Debt','Type','Outstanding (RM)','Statement date','Statement balance (RM)','Rate (% a year)','Payment basis','Payment this month (RM)','Next due date','Marked paid','Projected cleared'],...S.debts.map(d=>{const p=cur.payoffs.find(x=>x.id===d.id);return [d.name,d.type==='card'?'Credit card':'Loan',r(num(d.bal)),stmtOf(d)?fmtDate(stmtOf(d)):'',stmtSet(d)?r(num(d.stmt)):'',num(d.rate),d.type==='card'?({min:'Minimum',full:'Pay in full',fixed:'Fixed'}[d.mode]):'Fixed instalment',r(payNow(d)),num(d.bal)>0?(nextDue(d)?fmtDate(nextDue(d)):'Not set'):'',num(d.bal)>0&&nextDue(d)?(isPaid(d)?'Yes':'No'):'',p?fmtMon(addMonths(cur.start,p.m)):(num(d.bal)>0?'Not within 10 years':'Cleared')]})],[28,12,16,14,20,14,16,22,16,12,18]);
+  add('Debts',[['Debt','Type','Outstanding (RM)','Statement date','Statement balance (RM)','Rate (% a year)','Payment basis','Payment this month (RM)','Next due date','Marked paid','Projected cleared'],...S.debts.map(d=>{const p=cur.payoffs.find(x=>x.id===d.id);return [d.name,d.type==='card'?'Credit card':'Loan',r(num(d.bal)),stmtOf(d)?fmtDate(stmtOf(d)):'',stmtSet(d)?r(num(d.stmt)):'',num(d.rate),d.type==='card'?({min:'Minimum',full:'Pay in full',fixed:'Fixed'}[d.mode]):'Fixed instalment',r(payNow(d)),num(d.bal)>0?(nextDue(d)?fmtDate(nextDue(d)):'Not set'):'',num(d.bal)>0&&nextDue(d)?(isPaid(d)?'Yes':'No'):'',p?fmtMon(monthEnd(cur.start,p.m)):(num(d.bal)>0?'Not within 10 years':'Cleared')]})],[28,12,16,14,20,14,16,22,16,12,18]);
   add('Expected inflows',[['Item','Amount (RM)','Expected date','Confirmed'],...S.inflows.map(f=>[f.name,r(num(f.amt)),f.date,f.sure?'Yes':'No'])],[34,14,14,10]);
-  add('Money received',[['Date received','Item','Amount (RM)'],...[...S.received].sort((a,b)=>String(a.date||'').localeCompare(String(b.date||''))).map(x=>[x.date,x.name,r(num(x.amt))])],[14,34,14]);
+  add('Money received',[['Date received','Item','Amount (RM)','Paid into','In the account balance'],...[...S.received].sort((a,b)=>String(a.date||'').localeCompare(String(b.date||''))).map(x=>[x.date,x.name,r(num(x.amt)),acctName(x.into),x.pending?'Not yet':'Yes'])],[14,34,14,22,20]);
   add('Repayments paid',[['Date confirmed','Debt','For the repayment due','Amount paid (RM)','Outstanding reduced by (RM)','Paid from','In the account balance'],...[...pays()].sort((a,b)=>String(a.date||'').localeCompare(String(b.date||''))).map(p=>[p.date,p.name,p.cycle,r(num(p.amt)),r(num(p.red)),acctName(p.from),p.pending?'Not yet':'Yes'])],[14,28,20,16,24,22,20]);
-  add('24-month projection',[['Month','Current (RM)','Lean (RM)','Stress (RM)','Money in, current (RM)','Money out, current (RM)'],...Array.from({length:25},(_,m)=>{const f=m?cur.flows[m-1]:null;return [m===0?'Now':fmtMon(addMonths(cur.start,m)),r(cur.series[m]),r(lean.series[m]),r(str.series[m]),f?r(f.inflow):'',f?r(f.spend+f.pay):'']})],[12,16,16,16,20,20]);
+  add('24-month projection',[['Month','Current (RM)','Lean (RM)','Stress (RM)','Money in, current (RM)','Money out, current (RM)'],...Array.from({length:25},(_,m)=>{const f=m?cur.flows[m-1]:null;return [m===0?'Now':fmtMon(monthEnd(cur.start,m)),r(cur.series[m]),r(lean.series[m]),r(str.series[m]),f?r(f.inflow):'',f?r(f.spend+f.pay):'']})],[12,16,16,16,20,20]);
   add('Check-in history',[['Date','Cash (RM)','Debt (RM)','Net worth (RM)','Runway (months)'],...[...checks].sort((a,b)=>a.date<b.date?-1:1).map(h=>[h.date,r(num(h.cash)),r(num(h.debt)),r(num(h.nw)),h.runway==null?'10+ years':r(num(h.runway))])],[12,14,14,16,16]);
   add('Settings',[['Setting','Value'],...Object.entries(st)],[24,12]);
   const json=JSON.stringify({state:S,history:checks});const chunks=[];for(let i=0;i<json.length;i+=30000)chunks.push([json.slice(i,i+30000)]);
