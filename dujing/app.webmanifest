@@ -1,0 +1,25 @@
+{
+ "name": "读经进度",
+ "short_name": "读经进度",
+ "lang": "zh-Hans",
+ "id": "app.html",
+ "start_url": "app.html",
+ "scope": "./",
+ "display": "standalone",
+ "background_color": "#a8201a",
+ "theme_color": "#a8201a",
+ "icons": [
+  {
+   "src": "icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "any"
+  }
+ ]
+}

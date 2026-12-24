@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<title>读经进度</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#a8201a">
+<meta name="robots" content="noindex">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="读经进度">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="manifest" href="app.webmanifest">
+<style>
+@font-face{font-family:"Dujing Serif";src:url(serif.woff) format("woff");font-weight:700 900;font-display:swap}
+/* 红边圣经：深红为主，白纸，墨黑文字 */
+:root{color-scheme:light dark;--red:light-dark(#a8201a,#86201b);--on:#fff;--soft:light-dark(#ffd9d4,#f6c4be);
+--bg:light-dark(#fff,#181110);--ink:light-dark(#1f1413,#f7edeb);--mute:light-dark(#6d5a57,#bba9a5);
+--tile:light-dark(#f4ebe9,#2c201e);--part:light-dark(#f2aaa2,#74302a);--full:light-dark(#a8201a,#c93a30);--line:light-dark(#e3d3d0,#46342f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "PingFang SC","Noto Sans SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+h1,h2,.n{font-family:"Dujing Serif","Songti SC","Noto Serif CJK SC",serif;font-weight:900;margin:0}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;min-height:44px;touch-action:manipulation}
+:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.wrap{max-width:1120px;margin:auto;padding-inline:20px}
+.go{width:100%;min-height:56px;border-radius:14px;background:var(--full);color:#fff;font-weight:600;font-size:18px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--red);color:var(--on);padding-block:calc(10px + env(safe-area-inset-top)) 26px}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top);background:var(--red);z-index:5}
+header :focus-visible{outline-color:#fff}
+.top{display:flex;justify-content:space-between;align-items:center}
+.top h1{font-size:20px;font-weight:700}
+.top button{padding:0 0 0 20px}
+.big{display:flex;align-items:baseline;flex-wrap:wrap;column-gap:16px}
+.big .n{font-size:clamp(76px,22vw,120px);line-height:1.1;letter-spacing:-.03em}
+.big .n small{font-size:.45em;margin-left:.08em}
+.big p{margin:0;font-size:17px;line-height:1.4}
+.bar{position:relative;height:18px;border-radius:9px;background:#0004;margin-top:8px}
+.bar i{display:block;height:100%;border-radius:9px;background:#fff;transition:width .4s}
+.bar b{position:absolute;top:-5px;width:3px;height:28px;margin-left:-1px;border-radius:2px;background:#ffb4ab;box-shadow:0 0 0 2px var(--red)}
+.mark{margin:9px 0 0;font-size:14px;color:var(--soft);width:max-content;max-width:100%;position:relative}
+.est{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:16px;margin-top:18px;padding-top:16px;border-top:1px solid #fff4}
+.est span{display:block;font-size:14px;color:var(--soft)}
+.est .n{font-size:21px;line-height:1.35}
+#diff{white-space:pre-line}
+#note{margin:14px 0 0;font-size:14px;color:var(--soft)}
+</style>
+<header><div class="wrap">
+  <div class="top"><h1>读经进度</h1><button id="set">设置</button></div>
+  <div class="big"><div class="n"><span id="pct">–</span><small>%</small></div><p id="cnt">正在读取进度…</p></div>
+  <div class="bar" id="bar" role="img" aria-label="阅读进度"><i style="width:0"></i><b hidden></b></div>
+  <p class="mark" id="mark">&nbsp;</p>
+  <div class="est">
+    <div><span>按目前进度，预计读完</span><div class="n" id="fin">–</div><span id="diff">&nbsp;</span></div>
+    <div><span>目标</span><div class="n" id="goal">–</div><span id="left">&nbsp;</span></div>
+  </div>
+  <p id="note" role="status" hidden></p>
+</div></header>
+
+<style>
+main{display:grid;gap:36px;padding-block:26px calc(60px + env(safe-area-inset-bottom))}
+h2{font-size:25px;line-height:1.3}
+.sub{margin:2px 0 0;color:var(--mute)}
+#plan h3{margin:16px 0 8px;font-size:17px;font-weight:600}
+.chs{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.ch{height:52px;border-radius:12px;background:var(--tile);font-size:19px;font-weight:600;font-variant-numeric:tabular-nums}
+.ch[aria-pressed=true]{background:var(--full);color:#fff}
+#today .go{margin-top:18px}
+@media(min-width:860px){main{grid-template-columns:minmax(0,5fr) minmax(0,8fr);gap:56px}}
+</style>
+<main class="wrap" id="main" hidden>
+<section id="today"><h2 id="tt"></h2><p class="sub" id="ts"></p><div id="plan"></div><button class="go" id="go"></button></section>
+
+<style>
+.tl{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:12px}
+.tl span{color:var(--mute);font-variant-numeric:tabular-nums}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(50px,1fr));gap:6px}
+.grid+.tl{margin-top:30px}
+.bk{--p:0%;height:62px;padding:0;border-radius:10px;background:linear-gradient(to top,var(--part) var(--p),var(--tile) var(--p));display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.25}
+.bk b{font:700 20px/1.25 "Dujing Serif","Songti SC","Noto Serif CJK SC",serif;white-space:nowrap}
+.bk small{font-size:13px;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.bk.done{background:var(--full);color:#fff}
+</style>
+<section>
+  <div class="tl"><h2>旧约</h2><span id="c0"></span></div><div class="grid" id="g0"></div>
+  <div class="tl"><h2>新约</h2><span id="c1"></span></div><div class="grid" id="g1"></div>
+</section>
+</main>
+
+<style>
+dialog{border:0;padding:0;margin:auto auto 0;width:100%;max-width:560px;max-height:86dvh;border-radius:22px 22px 0 0;background:var(--bg);color:var(--ink);overflow:auto;overscroll-behavior:contain}
+dialog::backdrop{background:#0009}
+@media(min-width:700px){dialog{margin:auto;border-radius:22px}}
+.sh{padding:0 20px max(24px,env(safe-area-inset-bottom))}
+.hd{position:sticky;top:0;background:var(--bg);display:flex;justify-content:space-between;align-items:center;padding-block:14px 10px;z-index:1}
+.hd button{font-weight:600;color:light-dark(#a8201a,#ff9b91);padding-left:20px}
+.alt{width:100%;min-height:52px;margin-top:18px;border-radius:14px;border:1.5px solid var(--line);font-weight:600}
+label{display:flex;justify-content:space-between;align-items:center;gap:16px;padding-block:10px;border-bottom:1px solid var(--line)}
+input{font:inherit;color:inherit;background:var(--tile);border:0;border-radius:10px;min-height:44px;padding:0 12px}
+#resl{justify-content:center;padding:0;cursor:pointer}#resl input{position:absolute;opacity:0;width:1px;height:1px;min-height:0;padding:0}#resl:focus-within{outline:3px solid var(--ink);outline-offset:2px}
+#toast{position:fixed;left:50%;bottom:max(20px,env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);border-radius:14px;display:flex;align-items:center;padding-left:18px;white-space:nowrap;box-shadow:0 6px 24px #0005}
+#toast button{padding:4px 18px;font-weight:700;text-decoration:underline;text-underline-offset:4px;min-height:50px}
+</style>
+<dialog id="book" aria-labelledby="bn"><div class="sh">
+  <div class="hd"><div><h2 id="bn"></h2><p class="sub" id="bs"></p></div><button data-x>完成</button></div>
+  <div class="chs" id="bc"></div><button class="alt" id="all"></button>
+</div></dialog>
+<dialog id="opts" aria-labelledby="on"><div class="sh">
+  <div class="hd"><h2 id="on">设置</h2><button data-x>完成</button></div>
+  <label for="ds">开始日期<input type="date" id="ds"></label>
+  <label for="dt">目标日期<input type="date" id="dt"></label>
+  <p class="sub" style="margin-top:12px">更改开始日期后，目标会自动定在 6 个月后，也可以另外选日期。</p>
+  <p class="sub" id="oe" role="alert" style="color:var(--ink);font-weight:600" hidden></p>
+  <button class="alt" id="bak">备份记录</button>
+  <label class="alt" id="resl" for="res">从备份恢复<input type="file" id="res" accept=".json,application/json"></label>
+  <p class="sub" style="margin-top:12px">记录只存在这台手机的这个 App 里。换手机或删除 App 之前，请先备份。</p>
+  <button class="alt" id="rst">清除全部记录，重新开始</button>
+</div></dialog>
+<div id="toast" role="status" hidden><span></span><button>撤销</button></div>
+
+<script>
+{
+const B=`创世记 创 50|出埃及记 出 40|利未记 利 27|民数记 民 36|申命记 申 34|约书亚记 书 24|士师记 士 21|路得记 得 4|撒母耳记上 撒上 31|撒母耳记下 撒下 24|列王纪上 王上 22|列王纪下 王下 25|历代志上 代上 29|历代志下 代下 36|以斯拉记 拉 10|尼希米记 尼 13|以斯帖记 斯 10|约伯记 伯 42|诗篇 诗 150|箴言 箴 31|传道书 传 12|雅歌 歌 8|以赛亚书 赛 66|耶利米书 耶 52|耶利米哀歌 哀 5|以西结书 结 48|但以理书 但 12|何西阿书 何 14|约珥书 珥 3|阿摩司书 摩 9|俄巴底亚书 俄 1|约拿书 拿 4|弥迦书 弥 7|那鸿书 鸿 3|哈巴谷书 哈 3|西番雅书 番 3|哈该书 该 2|撒迦利亚书 亚 14|玛拉基书 玛 4|马太福音 太 28|马可福音 可 16|路加福音 路 24|约翰福音 约 21|使徒行传 徒 28|罗马书 罗 16|哥林多前书 林前 16|哥林多后书 林后 13|加拉太书 加 6|以弗所书 弗 6|腓立比书 腓 4|歌罗西书 西 4|帖撒罗尼迦前书 帖前 5|帖撒罗尼迦后书 帖后 3|提摩太前书 提前 6|提摩太后书 提后 4|提多书 多 3|腓利门书 门 1|希伯来书 来 13|雅各书 雅 5|彼得前书 彼前 5|彼得后书 彼后 3|约翰一书 约一 5|约翰二书 约二 1|约翰三书 约三 1|犹大书 犹 1|启示录 启 22`
+  .split('|').map((s,i)=>{const [name,ab,n]=s.split(' ');return{i,name,ab,n:+n}});
+const TOTAL=B.reduce((a,b)=>a+b.n,0), OT=39;
+const $=id=>document.getElementById(id), unit=b=>b.name==='诗篇'?'篇':'章';
+
+/* ---- 日期：一律用本地日期 ---- */
+const p2=n=>String(n).padStart(2,'0');
+const iso=d=>d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate());
+const today=()=>iso(new Date());
+const num=s=>{const [y,m,d]=s.split('-').map(Number);return Date.UTC(y,m-1,d)/864e5};
+const gap=(a,b)=>num(b)-num(a);
+const add=(s,n)=>new Date((num(s)+n)*864e5).toISOString().slice(0,10);
+const plus6=s=>{const [y,m,d]=s.split('-').map(Number),e=new Date(y,m+5,1),last=new Date(e.getFullYear(),e.getMonth()+1,0).getDate();e.setDate(Math.min(d,last));return iso(e)};
+const zh=s=>{const [y,m,d]=s.split('-').map(Number);return y+'年'+m+'月'+d+'日'};
+const okDate=s=>/^\d{4}-\d\d-\d\d$/.test(s||'');
+
+/* ---- 资料：全部存在这台手机上 ---- */
+const KEY='dujing-v1';
+const clean=o=>{ // 只接受格式正确的记录
+  const out={read:{},last:0};
+  if(!o||typeof o!=='object'||!o.read||typeof o.read!=='object')return null;
+  if(okDate(o.start))out.start=o.start;if(okDate(o.target))out.target=o.target;
+  if(B[o.last])out.last=+o.last;
+  for(const b of B)for(let c=1;c<=b.n;c++){const d=o.read[b.i]?.[c];if(okDate(d))(out.read[b.i]??={})[c]=d}
+  return out;
+};
+let data={read:{},last:0}, failed=false;
+const load=()=>{try{const o=clean(JSON.parse(localStorage.getItem(KEY)));if(o)data=o}catch{}};
+const keep=()=>{try{localStorage.setItem(KEY,JSON.stringify(data));failed=false}catch{failed=true}};
+const view=()=>data;
+
+/* ---- 计算 ---- */
+const got=(v,b,c)=>v.read[b]?.[c]||'';
+const count=(v,b)=>{let k=0;for(let c=1;c<=B[b].n;c++)if(got(v,b,c))k++;return k};
+function calc(v,t){
+  const start=okDate(v.start)?v.start:t, target=okDate(v.target)&&v.target>start?v.target:plus6(start);
+  let read=0,now=0,end='',first='';
+  for(const b of B)for(let c=1;c<=b.n;c++){const d=got(v,b.i,c);if(d){read++;if(d===t)now++;if(d>end)end=d;if(!first||d<first)first=d}}
+  const span=gap(start,target)+1, from=t<start?start:t, daysLeft=gap(from,target)+1, rem=TOTAL-read;
+  const over=daysLeft<1;
+  const quota=over?Math.ceil(TOTAL/span):Math.min(rem+now,Math.ceil((rem+now)/daysLeft));
+  const plan=Math.max(0,Math.min(1,(gap(start,t)+1)/span));
+  /* 今天还没读够时，用到昨天为止的平均数；读得多就算进今天，取较早的日期 */
+  const base=first&&first<start?first:start, est=[];
+  if(rem&&t>base&&read>now){const p=(read-now)/gap(base,t);est.push([add(t,Math.ceil((rem+now)/p-1e-9)-1),p])}
+  if(rem&&now&&(est.length||now>=quota)){const p=read/(Math.max(0,gap(base,t))+1);est.push([add(t,Math.ceil(rem/p-1e-9)),p])}
+  est.sort((x,y)=>x[0]<y[0]?-1:1);
+  let [fin,pace]=est[0]||[null,0];
+  if(fin&&fin<t)fin=t;
+  if(!rem)fin=end;
+  return{start,target,read,now,rem,quota,plan,pace,fin,over,daysLeft,late:t<start};
+}
+function next(v,n){
+  const out=[];
+  for(let k=0;k<B.length&&out.length<n;k++){const b=B[(v.last+k)%B.length];for(let c=1;c<=b.n&&out.length<n;c++)if(!got(v,b.i,c))out.push([b.i,c])}
+  return out;
+}
+const ranges=l=>{ // [[b,c]…] → “创世记 1–7 章”
+  const m=new Map;l.forEach(([b,c])=>m.set(b,[...(m.get(b)||[]),c]));
+  return [...m].map(([b,cs])=>{cs.sort((x,y)=>x-y);const r=[];cs.forEach(c=>{const z=r.at(-1);z&&z[1]===c-1?z[1]=c:r.push([c,c])});
+    return B[b].name+' '+r.map(([x,y])=>x===y?x:x+'–'+y).join('、')+' '+unit(B[b])}).join('，');
+};
+
+/* ---- 记录 ---- */
+function mark(list,on){
+  const v=view(),t=today(),old={list:list.map(([b,c])=>[b,c,got(v,b,c)]),last:v.last};
+  if(!v.start&&on){data.start=t;data.target=plus6(t)}
+  put(list.map(([b,c])=>[b,c,on?t:0]),on?list.at(-1)[0]:null);
+  return old;
+}
+function put(list,last){
+  for(const [b,c,d] of list){const o=data.read[b]??={};if(d)o[c]=d;else delete o[c]}
+  if(last!=null)data.last=last;
+  keep();draw();
+}
+
+/* ---- 画面 ---- */
+const el=(tag,cls,txt)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e};
+const chip=(b,c,on)=>{const e=el('button','ch',c);e.dataset.b=b;e.dataset.c=c;e.setAttribute('aria-pressed',!!on);e.setAttribute('aria-label',B[b].name+' '+c+' '+unit(B[b])+(on?'，已读':''));return e};
+const tiles=B.map(b=>{const e=el('button','bk');e.append(el('b','',b.ab),el('small'));e.onclick=()=>openBook(b.i);$(b.i<OT?'g0':'g1').append(e);return e});
+let open=-1, bulk=null, todo=[];
+
+function draw(){
+  const v=view(),t=today(),s=calc(v,t),f=s.read/TOTAL*100;
+  $('main').hidden=false;
+  $('pct').textContent=s.rem&&f>99.9?'99.9':f===0||f===100?f:f.toFixed(1);
+  $('cnt').textContent=s.rem?`已读 ${s.read} 章，还有 ${s.rem} 章`:`${TOTAL} 章全部读完`;
+  const [fill,tick]=$('bar').children;
+  fill.style.width=(s.read?Math.max(f,1.5):0)+'%';
+  $('bar').setAttribute('aria-label',`已读 ${f.toFixed(1)}%`);
+  const P=s.plan*100;tick.hidden=!s.rem||s.late;tick.style.left=P+'%';
+  $('mark').textContent=!s.rem?'感谢主，整本圣经读完了':s.late?zh(s.start)+' 开始':`照计划，今天应读到 ${P.toFixed(1)}%`;
+  $('mark').style.left=tick.hidden?0:`max(0px,min(${P}% - 5.5em,100% - 11.5em))`;
+  $('fin').textContent=s.fin?zh(s.fin):s.now?'读完今天的就知道':'读了就会估算';
+  const g=s.fin?gap(s.fin,s.target):0;
+  $('diff').textContent=!s.fin?`每天 ${s.quota} 章就能达标`:(g>0?`比目标早 ${g} 天`:g<0?`比目标晚 ${-g} 天`:'刚好在目标当天')+(s.rem?`\n平均每天 ${s.pace<10?+s.pace.toFixed(1):Math.round(s.pace)} 章`:'');
+  $('goal').textContent=zh(s.target);
+  $('left').textContent=!s.rem?'已完成':s.over?'目标日期已过，请到设置更改':`还有 ${s.daysLeft-1} 天`;
+
+  /* 今天 */
+  const did=[];for(const b of B)for(let c=1;c<=b.n;c++)if(got(v,b.i,c)===t)did.push([b.i,c]);
+  const need=Math.max(0,s.quota-s.now), plan=$('plan');plan.replaceChildren();
+  $('today').hidden=!s.rem&&!s.now;
+  if(need){
+    todo=next(v,need);
+    $('tt').textContent=`今天读 ${s.quota} 章`;
+    $('ts').textContent=s.now?`已读 ${s.now} 章，还差 ${need} 章`:'读完一章，点一下';
+    const m=new Map;[...did,...todo].sort((x,y)=>x[0]-y[0]||x[1]-y[1]).forEach(x=>m.set(x[0],[...(m.get(x[0])||[]),x[1]]));
+    for(const [b,cs] of m){const g=el('div','chs');cs.forEach(c=>g.append(chip(b,c,got(v,b,c))));plan.append(el('h3','',B[b].name),g)}
+    $('go').textContent=s.now?`剩下 ${need} 章也读完了`:`${need} 章都读完了`;
+  }else{
+    todo=next(v,1);
+    $('tt').textContent=s.rem?'今天的读完了':'全部读完了';
+    $('ts').textContent=`今天读了 ${s.now} 章：${ranges(did)}`;
+    if(todo[0])$('go').textContent=`多读一章：${B[todo[0][0]].name} ${todo[0][1]} ${unit(B[todo[0][0]])}`;
+  }
+  $('go').hidden=!todo.length;
+
+  /* 66 卷 */
+  const sum=[0,0];
+  B.forEach((b,i)=>{const k=count(v,i),e=tiles[i];sum[+(i>=OT)]+=k;e.style.setProperty('--p',k/b.n*100+'%');e.classList.toggle('done',k===b.n);
+    e.lastChild.textContent=k&&k<b.n?k+'/'+b.n:b.n;e.setAttribute('aria-label',`${b.name}，已读 ${k} / ${b.n} ${unit(b)}`)});
+  $('c0').textContent=`${sum[0]} / 929 章`;$('c1').textContent=`${sum[1]} / 260 章`;
+
+  if(open>=0){
+    const b=B[open],k=count(v,open);
+    $('bn').textContent=b.name;$('bs').textContent=`已读 ${k} / ${b.n} ${unit(b)}`;
+    [...$('bc').children].forEach((e,j)=>{const on=!!got(v,open,j+1);e.setAttribute('aria-pressed',on)});
+    $('all').textContent=bulk?'撤销':k===b.n?'清除这卷的记录':'整卷都读完了';
+  }
+  if($('opts').open&&!$('opts').contains(document.activeElement?.closest('input'))){$('ds').value=s.start;$('dt').value=s.target}
+  const msg=failed?'这台手机目前不能保存记录，请关闭无痕浏览后再试。':'';
+  $('note').textContent=msg;$('note').hidden=!msg;
+}
+
+function openBook(i){open=i;bulk=null;$('bc').replaceChildren(...Array.from({length:B[i].n},(_,k)=>chip(i,k+1,false)));draw();$('book').showModal();$('book').scrollTop=0}
+const tap=e=>{const x=e.target.closest('.ch');if(!x)return;bulk=null;const b=+x.dataset.b,c=+x.dataset.c;mark([[b,c]],!got(view(),b,c))};
+$('bc').onclick=tap;$('plan').onclick=tap;
+$('all').onclick=()=>{
+  if(bulk){const u=bulk;bulk=null;put(u.list,u.last);return}
+  const v=view(),b=B[open],full=count(v,open)===b.n,l=[];
+  for(let c=1;c<=b.n;c++)if(full||!got(v,open,c))l.push([open,c]);
+  const u=mark(l,!full);bulk=u;draw();
+};
+$('go').onclick=()=>{const l=todo.slice();if(!l.length)return;const u=mark(l,true);say(`已记录 ${ranges(l)}`,u)};
+let tt=0;
+function say(txt,undo){const [a,b]=$('toast').children;a.textContent=txt.length>17?`已记录 ${undo.list.length} 章`:txt;$('toast').hidden=false;b.onclick=()=>{put(undo.list,undo.last);$('toast').hidden=true};clearTimeout(tt);tt=setTimeout(()=>$('toast').hidden=true,6000)}
+
+document.querySelectorAll('dialog').forEach(d=>{
+  d.onclick=e=>{if(e.target===d||e.target.closest('[data-x]'))d.close()};
+  d.onclose=()=>{open=-1;bulk=null;sure(false)};
+});
+$('set').onclick=()=>{$('oe').hidden=true;$('opts').showModal();document.activeElement?.blur?.();draw()};
+const bad=m=>{$('oe').textContent=m;$('oe').hidden=!m};
+$('ds').onchange=()=>{const d=$('ds').value;if(!okDate(d))return;bad('');data.start=d;data.target=plus6(d);$('dt').value=data.target;keep();draw()};
+$('dt').onchange=()=>{const d=$('dt').value;if(!okDate(d))return;const s=calc(view(),today());if(d<=s.start)return bad('目标日期要在开始日期之后。');bad('');data.start=s.start;data.target=d;keep();draw()};
+let armed=false;
+const sure=on=>{armed=on;$('rst').textContent=on?'确定清除？再点一次就清除，不能恢复':'清除全部记录，重新开始'};
+$('rst').onclick=()=>{if(!armed)return sure(true);sure(false);data={read:{},last:0};keep();$('opts').close();draw()};
+
+/* ---- 备份和恢复 ---- */
+$('bak').onclick=async()=>{
+  const f=new File([JSON.stringify(data)],`读经进度-${today()}.json`,{type:'application/json'});
+  if(navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f]})}catch(e){if(e.name!=='AbortError')bad('备份没有成功，请再试一次。')}return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),9000);
+};
+$('res').onchange=async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;let o=null;
+  try{o=clean(JSON.parse(await f.text()))}catch{}
+  if(!o)return bad('这个文件不是读经进度的备份。');
+  data=o;keep();$('opts').close();draw();
+};
+
+/* ---- 启动 ---- */
+load();draw();
+navigator.storage?.persist?.().catch(()=>{});
+if('serviceWorker' in navigator&&location.protocol==='https:'||location.hostname==='127.0.0.1')navigator.serviceWorker.register('sw.js').catch(()=>{});
+/* 隔天从主屏幕回到页面时，换成当天的内容 */
+let day=today();
+const wake=()=>{if(document.visibilityState!=='visible')return;if(today()!==day){day=today()}draw()};
+document.addEventListener('visibilitychange',wake);setInterval(()=>{if(today()!==day)wake()},60000);
+}
+</script>
+</body>
+</html>
